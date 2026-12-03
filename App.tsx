@@ -10,6 +10,7 @@ import {
   ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { reviewOnOpen, reviewOnValue } from './src/review';
 import {
   buildTimeline, vaultStats, daysLabel, emptyVault,
   type D2Vault, type TimelineEntry,
@@ -61,6 +62,7 @@ function AppScreens() {
   const [showFeedback, setShowFeedback] = useState(false);
 
   useEffect(() => {
+    reviewOnOpen();
     loadVault().then((v) => { setVault(v); setLoading(false); });
   }, []);
 
@@ -124,6 +126,7 @@ function AppScreens() {
       if (errs.length) { Alert.alert('Check fields', errs.join('\n')); return; }
       setVault(await putDoc(target.data));
     }
+    reviewOnValue();
     setEditor(null);
   }, []);
 
