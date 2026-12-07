@@ -1,0 +1,89 @@
+name: launch-record
+
+on:
+  workflow_dispatch:
+
+jobs:
+  record:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      BUNDLE_ID: ${{ vars.SUREKEEP_BUNDLE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes | head -20
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+
+      - name: Prebuild
+        run: npx expo prebuild --platform ios --clean --non-interactive
+
+      - name: Build Release for simulator
+        run: |
+          set -o pipefail
+          cd ios
+          WORKSPACE=$(ls -d *.xcworkspace | head -1)
+          SCHEME="${WORKSPACE%.xcworkspace}"
+          xcodebuild build \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tail -25
+
+      - name: Boot clean simulator
+        run: |
+          set -x
+          UDID=$(xcrun simctl create "LaunchRec" "com.apple.CoreSimulator.SimDeviceType.iPhone-17" "com.apple.CoreSimulator.SimRuntime.iOS-27-1" || true)
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b || true
+          open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
+          sleep 30
+
+      - name: Install app (stay on Home Screen)
+        run: |
+          set -x
+          APP=$(find "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator" -maxdepth 1 -name "*.app" | head -1)
+          echo "APP=$APP"
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl terminate "$UDID" "$BUNDLE_ID" || true
+          mkdir -p out
+          xcrun simctl io "$UDID" screenshot out/00-springboard.png
+
+      - name: Record cold launch
+        run: |
+          set -x
+          rm -f out/launch.mp4
+          xcrun simctl io "$UDID" recordVideo --codec=h264 --force out/launch.mp4 &
+          RECPID=$!
+          sleep 4
+          (xcrun simctl launch --console-pty "$UDID" "$BUNDLE_ID" > "$RUNNER_TEMP/app.log" 2>&1 &)
+          sleep 22
+          xcrun simctl io "$UDID" screenshot out/01-after-22s.png
+          kill -INT $RECPID || true
+          sleep 3
+          wait $RECPID 2>/dev/null || true
+          ls -l out
+          echo "--- app log ---"
+          head -60 "$RUNNER_TEMP/app.log" || true
+          echo "--- still running? ---"
+          xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -i surekeep || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-record
+          path: out
+          if-no-files-found: warn
