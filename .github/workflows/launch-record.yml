@@ -45,7 +45,11 @@ jobs:
       - name: Boot clean simulator
         run: |
           set -x
-          UDID=$(xcrun simctl create "LaunchRec" "com.apple.CoreSimulator.SimDeviceType.iPhone-17" "com.apple.CoreSimulator.SimRuntime.iOS-27-1" || true)
+          RUNTIME=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; d=json.load(sys.stdin)['runtimes']; ios=[x['identifier'] for x in d if x['platform']=='iOS' and x['isAvailable']]; print(ios[-1])")
+          DEVTYPE=$(xcrun simctl list devicetypes -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devicetypes']; print([x['identifier'] for x in d if x['identifier'].startswith('com.apple.CoreSimulator.SimDeviceType.iPhone-')][0])")
+          echo "RUNTIME=$RUNTIME"
+          echo "DEVTYPE=$DEVTYPE"
+          UDID=$(xcrun simctl create "LaunchRec" "$DEVTYPE" "$RUNTIME")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b || true
