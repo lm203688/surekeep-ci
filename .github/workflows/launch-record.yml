@@ -16,6 +16,7 @@ jobs:
         run: |
           xcodebuild -version
           xcrun simctl list runtimes | head -20
+          xcrun simctl list devicetypes | grep -i iphone | head -20
 
       - uses: actions/setup-node@v4
         with:
@@ -45,16 +46,12 @@ jobs:
       - name: Boot clean simulator
         run: |
           set -x
-          RUNTIME=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; d=json.load(sys.stdin)['runtimes']; ios=[x['identifier'] for x in d if x['platform']=='iOS' and x['isAvailable']]; print(ios[-1])")
-          DEVTYPE=$(xcrun simctl list devicetypes -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devicetypes']; print([x['identifier'] for x in d if x['identifier'].startswith('com.apple.CoreSimulator.SimDeviceType.iPhone-')][0])")
-          echo "RUNTIME=$RUNTIME"
-          echo "DEVTYPE=$DEVTYPE"
-          UDID=$(xcrun simctl create "LaunchRec" "$DEVTYPE" "$RUNTIME")
+          UDID=$(xcrun simctl create "LaunchRec" "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo" "com.apple.CoreSimulator.SimRuntime.iOS-27-1" || true)
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b || true
           open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
-          sleep 30
+          sleep 40
 
       - name: Install app (stay on Home Screen)
         run: |
@@ -72,16 +69,20 @@ jobs:
           rm -f out/launch.mp4
           xcrun simctl io "$UDID" recordVideo --codec=h264 --force out/launch.mp4 &
           RECPID=$!
-          sleep 4
+          sleep 5
           (xcrun simctl launch --console-pty "$UDID" "$BUNDLE_ID" > "$RUNNER_TEMP/app.log" 2>&1 &)
-          sleep 22
-          xcrun simctl io "$UDID" screenshot out/01-after-22s.png
+          sleep 15
+          xcrun simctl io "$UDID" screenshot out/01-15s.png || true
+          sleep 15
+          xcrun simctl io "$UDID" screenshot out/02-30s.png || true
+          sleep 15
+          xcrun simctl io "$UDID" screenshot out/03-45s.png || true
           kill -INT $RECPID || true
           sleep 3
           wait $RECPID 2>/dev/null || true
           ls -l out
           echo "--- app log ---"
-          head -60 "$RUNNER_TEMP/app.log" || true
+          cat "$RUNNER_TEMP/app.log" || true
           echo "--- still running? ---"
           xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -i surekeep || true
 
